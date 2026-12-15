@@ -20,7 +20,11 @@ BATTERY_Y=1182
 NOTICE_X=0
 NOTICE_Y=1372
 
-[ -f "$CONF" ] && . "$CONF"
+# 去掉 Windows 記事本可能加入的換行字元（\r）再載入
+if [ -f "$CONF" ]; then
+  tr -d '\r' < "$CONF" > /tmp/commute-weather.conf
+  . /tmp/commute-weather.conf
+fi
 mkdir -p "$STATE_DIR" "$CACHE_DIR" 2>/dev/null
 
 # 讀取雲端的 layout.txt：只接受「名稱=數字」，絕不直接執行下載來的檔案
