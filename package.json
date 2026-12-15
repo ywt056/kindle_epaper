@@ -1,0 +1,17 @@
+{
+  "name": "kindle-commute-weather",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "每天傍晚產生隔天單車通勤天氣圖，給 Kindle Paperwhite 3 顯示",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node src/build.mjs",
+    "test": "node test/make-fixtures.mjs && node test/run.mjs"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "pngjs": "^7.0.0"
+  }
+}

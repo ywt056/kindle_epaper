@@ -1,0 +1,65 @@
+name: 每日產生單車天氣圖
+
+on:
+  schedule:
+    # GitHub 的排程用 UTC，台灣時間 = UTC+8
+    # 17:20、17:45 各跑一次（第二次是備援；GitHub 排程常會延遲幾分鐘）
+    - cron: '20 9 * * *'
+    - cron: '45 9 * * *'
+  workflow_dispatch: {} # 可在 Actions 頁面按「Run workflow」手動執行
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write # 用來重設 60 天未活動自動停用的計時
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安裝中文字型
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null
+
+      - run: npm ci
+
+      - name: 產生圖片
+        env:
+          CWA_API_KEY: ${{ secrets.CWA_API_KEY }}
+          MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
+        run: node src/build.mjs
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - name: 重設排程的 60 天停用計時
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable daily.yml --repo "$GITHUB_REPOSITORY" || true
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

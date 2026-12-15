@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "name": "單車天氣看板",
+      "priority": 0,
+      "items": [
+        { "name": "開始（每天自動更新）", "priority": 1, "action": "bin/start.sh", "params": "daily", "exitmenu": true },
+        { "name": "測試：立即更新一次，30 秒後回到閱讀", "priority": 2, "action": "bin/start.sh", "params": "once", "exitmenu": true },
+        { "name": "測試：休眠 2 分鐘後自動喚醒", "priority": 3, "action": "bin/start.sh", "params": "test-rtc", "exitmenu": true },
+        { "name": "停止並回到閱讀模式", "priority": 4, "action": "bin/stop.sh", "exitmenu": true }
+      ]
+    }
+  ]
+}

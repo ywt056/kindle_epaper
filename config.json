@@ -1,0 +1,16 @@
+{
+  "location": {
+    "county": "新北市",
+    "township": "新店區",
+    "cwaDatasetId": "F-D0047-069",
+    "lat": 24.9692,
+    "lon": 121.5334
+  },
+  "aqiStation": "新店",
+  "commuteTimes": [
+    { "label": "出門", "time": "06:00" },
+    { "label": "回程", "time": "16:00" }
+  ],
+  "rainThresholds": { "ok": 30, "caution": 50 },
+  "kindleWakeTime": "18:00"
+}
