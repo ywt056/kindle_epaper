@@ -85,8 +85,8 @@ async function main() {
   const notes = [];
   const sources = [];
 
-  const cwaKey = process.env.CWA_API_KEY ?? '';
-  const moenvKey = process.env.MOENV_API_KEY ?? '';
+  const cwaKey = (process.env.CWA_API_KEY ?? '').trim();
+  const moenvKey = (process.env.MOENV_API_KEY ?? '').trim();
 
   const [cwaRes, omRes, aqiRes] = await Promise.allSettled([
     FIXTURES || cwaKey
