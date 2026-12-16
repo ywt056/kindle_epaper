@@ -14,6 +14,7 @@ BASE_URL=""
 WAKE_TIME="18:00"
 FRONTLIGHT=0
 TLS_MODE="auto"
+DISPLAY_TOOL="eips"
 # 主圖中電量與提示條的位置（會被雲端的 layout.txt 覆蓋）
 BATTERY_X=790
 BATTERY_Y=1182
@@ -137,29 +138,43 @@ FBINK=""
 find_fbink() {
   for f in /mnt/us/koreader/fbink /mnt/us/libkh/bin/fbink /mnt/us/usbnet/bin/fbink \
            /var/local/kmc/bin/fbink /usr/local/bin/fbink /usr/bin/fbink "$EXT_DIR/bin/fbink"; do
-    if [ -x "$f" ]; then FBINK="$f"; return 0; fi
+    if [ -x "$f" ]; then
+      FBINK="$f"
+      [ "$DISPLAY_TOOL" = "fbink" ] && FBINK_IMG=1
+      return 0
+    fi
   done
   FBINK=""
   return 1
 }
 
-# 全螢幕顯示（完整刷新，消除殘影）
+# FBInk 能不能畫圖片（越獄附帶的 FBInk 可能是不支援圖片的精簡版）
+# 預設用 Kindle 內建的 eips 顯示圖片；commute.conf 設 DISPLAY_TOOL="fbink" 才改用 FBInk
+FBINK_IMG=0
+
+# 全螢幕顯示（完整刷新，消除殘影）。FBInk 失敗就自動改用 Kindle 內建的 eips
 show_full() {
-  if [ -n "$FBINK" ]; then
-    "$FBINK" -q -c -f -g file="$1" 2>/dev/null
-  else
-    eips -c >/dev/null 2>&1
-    eips -f -g "$1" >/dev/null 2>&1
+  if [ -n "$FBINK" ] && [ "$FBINK_IMG" = "1" ]; then
+    if "$FBINK" -q -c -f -g file="$1" 2>"$STATE_DIR/fbink.err"; then
+      return 0
+    fi
+    FBINK_IMG=0
+    log "FBInk 無法顯示圖片，改用 eips：$(head -c 160 "$STATE_DIR/fbink.err" | tr '\n' ' ')"
   fi
+  eips -c >/dev/null 2>&1
+  if ! eips -f -g "$1" >"$STATE_DIR/eips.out" 2>&1; then
+    log "eips 顯示失敗：$(head -c 160 "$STATE_DIR/eips.out" | tr '\n' ' ')"
+    return 1
+  fi
+  return 0
 }
 
 # 在指定像素位置貼上小圖
 show_at() {
-  if [ -n "$FBINK" ]; then
-    "$FBINK" -q -g file="$1",x="$2",y="$3" 2>/dev/null
-  else
-    eips -g "$1" -x "$2" -y "$3" >/dev/null 2>&1
+  if [ -n "$FBINK" ] && [ "$FBINK_IMG" = "1" ]; then
+    "$FBINK" -q -g file="$1",x="$2",y="$3" 2>/dev/null && return 0
   fi
+  eips -g "$1" -x "$2" -y "$3" >/dev/null 2>&1
 }
 
 # 在螢幕下方顯示一行狀態（不清除畫面）

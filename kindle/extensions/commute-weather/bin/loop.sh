@@ -84,7 +84,8 @@ if [ -z "$BASE_URL" ] || echo "$BASE_URL" | grep -q 'YOUR-NAME'; then
   exit 1
 fi
 
-if find_fbink; then log "使用 FBInk：$FBINK"; else log "找不到 FBInk，改用內建 eips"; fi
+find_fbink
+log "顯示圖片：$( [ "$FBINK_IMG" = "1" ] && echo "FBInk $FBINK" || echo "eips（Kindle 內建）" )；文字：${FBINK:-eips}"
 log "=== 啟動（模式：$MODE）==="
 
 # 第一次：趁閱讀介面還在（網路一定正常）先下載，再關掉介面顯示
