@@ -15,6 +15,10 @@ WAKE_TIME="18:00"
 FRONTLIGHT=0
 TLS_MODE="auto"
 DISPLAY_TOOL="eips"
+WIFI_WAIT=120      # 等 Wi-Fi 連上的秒數
+NET_WAIT=90        # 連上後，等到真的能上網的秒數
+RETRIES=3          # 整個下載失敗時，最多試幾次
+RETRY_GAP=120      # 每次重試前等幾秒（期間會關掉再打開 Wi-Fi）
 # 主圖中電量與提示條的位置（會被雲端的 layout.txt 覆蓋）
 BATTERY_X=790
 BATTERY_Y=1182
@@ -215,11 +219,11 @@ log_net() {
   log "網路狀態：cmState=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null | tr -d '\r\n ') IP=${_ip:-無} 閘道=${_gw:-無} DNS=${_dns:-無}"
 }
 
-# 確認真的能上網：要有 IP、預設路由，而且解析得到網址（最多再等 40 秒）
+# 確認真的能上網：要有 IP、預設路由，而且解析得到網址（最多再等 NET_WAIT 秒）
 wait_internet() {
   _host=$(echo "$BASE_URL" | sed 's#^[a-z]*://##; s#/.*##')
   _i=0
-  while [ $_i -lt 20 ]; do
+  while [ $_i -lt $(( NET_WAIT / 2 )) ]; do
     if ifconfig wlan0 2>/dev/null | grep -q 'inet addr' \
        && route -n 2>/dev/null | grep -q '^0\.0\.0\.0'; then
       if ! command -v nslookup >/dev/null 2>&1 || nslookup "$_host" >/dev/null 2>&1; then
@@ -229,7 +233,7 @@ wait_internet() {
     sleep 2
     _i=$((_i + 1))
   done
-  log "已連上 Wi-Fi，但 40 秒內仍無法確認能上網，照樣嘗試下載"
+  log "已連上 Wi-Fi，但 ${NET_WAIT} 秒內仍無法確認能上網，照樣嘗試下載"
   log_net
   return 0
 }
@@ -237,7 +241,7 @@ wait_internet() {
 wifi_on() {
   lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
   _i=0
-  while [ $_i -lt 60 ]; do
+  while [ $_i -lt "$WIFI_WAIT" ]; do
     _st=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null | tr -d '\r\n ')
     if [ "$_st" = "CONNECTED" ]; then
       wait_internet

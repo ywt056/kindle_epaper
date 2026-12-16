@@ -54,6 +54,21 @@ download_all() {
   return $_ok
 }
 
+# 下載失敗就關掉 Wi-Fi、等一下再整個重來，最多 RETRIES 次
+download_with_retry() {
+  _n=1
+  while :; do
+    download_all
+    _rc=$?
+    [ $_rc -ne 1 ] && return $_rc
+    [ $_n -ge "$RETRIES" ] && return 1
+    log "第 $_n 次下載失敗，${RETRY_GAP} 秒後重試"
+    wifi_off
+    sleep "$RETRY_GAP"
+    _n=$((_n + 1))
+  done
+}
+
 # 把 cache 裡的圖畫到螢幕上
 render_screen() {
   if [ "$1" -eq 0 ]; then
@@ -89,7 +104,7 @@ log "顯示圖片：$( [ "$FBINK_IMG" = "1" ] && echo "FBInk $FBINK" || echo "ei
 log "=== 啟動（模式：$MODE）==="
 
 # 第一次：趁閱讀介面還在（網路一定正常）先下載，再關掉介面顯示
-download_all
+download_with_retry
 _first=$?
 wifi_off
 stop_gui
@@ -118,7 +133,7 @@ esac
 # 每日模式
 while :; do
   sleep_until "$(next_wake_epoch)" || restore_and_exit "停止"
-  download_all
+  download_with_retry
   _r=$?
   wifi_off
   render_screen $_r
