@@ -287,6 +287,7 @@ stop_gui() {
 }
 
 start_gui() {
+  if [ -n "$FBINK" ]; then "$FBINK" -q -c -f 2>/dev/null; else eips -c >/dev/null 2>&1; fi
   wifi_on_quiet
   lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
   _job=$(cat "$STATE_DIR/gui_job" 2>/dev/null)
@@ -300,6 +301,12 @@ start_gui() {
       ;;
   esac
   rm -f "$STATE_DIR/gui_job"
+  # 等介面起來後，主動打開首頁並整頁刷新，避免只剩上方工作列、其他全白
+  ( sleep 25
+    lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null
+    sleep 5
+    lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home 2>/dev/null
+  ) >/dev/null 2>&1 &
 }
 
 wifi_on_quiet() {
