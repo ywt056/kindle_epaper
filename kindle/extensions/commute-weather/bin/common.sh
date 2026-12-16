@@ -78,6 +78,19 @@ civil_from_days() {
 
 now_epoch() { date -u +%s; }
 
+# 台灣時間「今天」的日期
+taipei_today() {
+  civil_from_days $((($(now_epoch) + 8 * 3600) / 86400))
+}
+
+# 現在（台灣時間）是否已過每天更新的時間
+past_wake_time() {
+  _h=${WAKE_TIME%%:*}; _mi=${WAKE_TIME##*:}
+  _h=${_h#0}; _mi=${_mi#0}
+  _nowmin=$(( (($(now_epoch) + 8 * 3600) % 86400) / 60 ))
+  [ "$_nowmin" -ge $(( ${_h:-0} * 60 + ${_mi:-0} )) ]
+}
+
 # 台灣時間「明天」的日期（雲端圖片的 status.txt 應該等於這個）
 taipei_tomorrow() {
   civil_from_days $((($(now_epoch) + 8 * 3600) / 86400 + 1))
@@ -149,6 +162,15 @@ show_at() {
   fi
 }
 
+# 在螢幕下方顯示一行狀態（不清除畫面）
+show_status() {
+  if [ -n "$FBINK" ]; then
+    "$FBINK" -q -y -2 -m "$1" 2>/dev/null
+  else
+    eips 2 60 "$1" >/dev/null 2>&1
+  fi
+}
+
 show_text() {
   if [ -n "$FBINK" ]; then
     "$FBINK" -q -c -f -m -M "$1" 2>/dev/null
@@ -170,19 +192,47 @@ is_charging() {
   [ "$(lipc-get-prop com.lab126.powerd isCharging 2>/dev/null | tr -dc '0-9')" = "1" ]
 }
 
+# 記錄網路狀態，方便從 log 判斷問題
+log_net() {
+  _ip=$(ifconfig wlan0 2>/dev/null | grep -o 'inet addr:[0-9.]*' | cut -d: -f2)
+  _dns=$(grep -m 1 '^nameserver' /etc/resolv.conf 2>/dev/null | cut -d' ' -f2)
+  _gw=$(route -n 2>/dev/null | awk '$1=="0.0.0.0"{print $2; exit}')
+  log "網路狀態：cmState=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null | tr -d '\r\n ') IP=${_ip:-無} 閘道=${_gw:-無} DNS=${_dns:-無}"
+}
+
+# 確認真的能上網：要有 IP、預設路由，而且解析得到網址（最多再等 40 秒）
+wait_internet() {
+  _host=$(echo "$BASE_URL" | sed 's#^[a-z]*://##; s#/.*##')
+  _i=0
+  while [ $_i -lt 20 ]; do
+    if ifconfig wlan0 2>/dev/null | grep -q 'inet addr' \
+       && route -n 2>/dev/null | grep -q '^0\.0\.0\.0'; then
+      if ! command -v nslookup >/dev/null 2>&1 || nslookup "$_host" >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    sleep 2
+    _i=$((_i + 1))
+  done
+  log "已連上 Wi-Fi，但 40 秒內仍無法確認能上網，照樣嘗試下載"
+  log_net
+  return 0
+}
+
 wifi_on() {
   lipc-set-prop com.lab126.cmd wirelessEnable 1 2>/dev/null
   _i=0
-  while [ $_i -lt 45 ]; do
+  while [ $_i -lt 60 ]; do
     _st=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null | tr -d '\r\n ')
     if [ "$_st" = "CONNECTED" ]; then
-      sleep 3   # 等 DHCP／路由就緒
-      return 0
+      wait_internet
+      return $?
     fi
     sleep 1
     _i=$((_i + 1))
   done
   log "Wi-Fi 連線逾時（cmState=$_st）"
+  log_net
   return 1
 }
 
@@ -197,14 +247,14 @@ fetch() {
   _url="$BASE_URL/$1?t=$(now_epoch)"
   _k=""
   [ "$TLS_MODE" = "insecure" ] && _k="-k"
-  curl -sS -f -L $_k --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 5 \
+  curl -4 -sS -f -L $_k --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 3 \
        -D "$STATE_DIR/headers.txt" -o "$2.part" "$_url" 2>"$STATE_DIR/curl.err"
   _rc=$?
   if [ $_rc -ne 0 ] && [ "$TLS_MODE" = "auto" ]; then
     case $_rc in
       35|51|58|60|77)
         log "HTTPS 憑證驗證失敗（curl $_rc），改用不驗證模式重試"
-        curl -sS -f -L -k --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 5 \
+        curl -4 -sS -f -L -k --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 3 \
              -D "$STATE_DIR/headers.txt" -o "$2.part" "$_url" 2>"$STATE_DIR/curl.err"
         _rc=$?
         ;;

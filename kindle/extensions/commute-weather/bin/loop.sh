@@ -18,52 +18,62 @@ restore_and_exit() {
 }
 trap 'restore_and_exit signal' INT TERM
 
-# 下載並顯示最新圖片；成功回傳 0
-update_screen() {
+# 下載最新圖片到 cache；成功回傳 0。任何一步失敗就停止，不會一直重試
+download_all() {
   _ok=1
   if wifi_on; then
     if fetch status.txt "$CACHE_DIR/status.txt"; then
       sync_clock_from_header "$STATE_DIR/headers.txt"
-      _want=$(taipei_tomorrow)
       _got=$(tr -d '\r\n ' < "$CACHE_DIR/status.txt")
-      if [ "$_got" = "$_want" ]; then
-        fetch layout.txt "$CACHE_DIR/layout.txt" && load_layout "$CACHE_DIR/layout.txt"
-        [ -f "$CACHE_DIR/notice.png" ] || fetch notice.png "$CACHE_DIR/notice.png"
-        if fetch weather.png "$CACHE_DIR/weather.new.png"; then
-          mv -f "$CACHE_DIR/weather.new.png" "$CACHE_DIR/weather.png"
-          _ok=0
-        fi
+      # 正確的圖：18:00 後應該是「明天」的預報；18:00 前，今天的預報也算最新
+      if [ "$_got" = "$(taipei_tomorrow)" ] || { [ "$_got" = "$(taipei_today)" ] && ! past_wake_time; }; then
+        _fresh=1
       else
-        log "雲端圖片日期 $_got，但需要 $_want（GitHub 這次可能還沒跑完或失敗）"
+        _fresh=0
+        log "雲端圖片是 $_got 的預報，不是最新的（GitHub 這次可能沒跑或失敗）"
       fi
-    fi
-    # 電量貼圖：第一次全部下載存起來，之後離線也能顯示正確電量
-    if [ ! -f "$CACHE_DIR/battery/100.png" ]; then
-      mkdir -p "$CACHE_DIR/battery"
-      _lv=0
-      while [ $_lv -le 100 ]; do
-        fetch "battery/$_lv.png" "$CACHE_DIR/battery/$_lv.png"
-        _lv=$((_lv + 5))
-      done
+      fetch layout.txt "$CACHE_DIR/layout.txt" && load_layout "$CACHE_DIR/layout.txt"
+      [ -f "$CACHE_DIR/notice.png" ] || fetch notice.png "$CACHE_DIR/notice.png"
+      if fetch weather.png "$CACHE_DIR/weather.new.png"; then
+        mv -f "$CACHE_DIR/weather.new.png" "$CACHE_DIR/weather.png"
+        if [ $_fresh -eq 1 ]; then _ok=0; else _ok=2; fi
+      fi
+      # 電量貼圖：第一次全部下載存起來，之後離線也能顯示；有一張失敗就先停
+      if [ ! -f "$CACHE_DIR/battery/100.png" ]; then
+        mkdir -p "$CACHE_DIR/battery"
+        _lv=0
+        while [ $_lv -le 100 ]; do
+          fetch "battery/$_lv.png" "$CACHE_DIR/battery/$_lv.png" || break
+          _lv=$((_lv + 5))
+        done
+      fi
+    else
+      log_net
     fi
   fi
-  wifi_off
-  _b=$(battery_level)
-  _b5=$(( (_b + 2) / 5 * 5 )); [ $_b5 -gt 100 ] && _b5=100
-  BATTERY_PNG="$CACHE_DIR/battery/$_b5.png"
+  return $_ok
+}
 
-  if [ $_ok -eq 0 ]; then
+# 把 cache 裡的圖畫到螢幕上
+render_screen() {
+  if [ "$1" -eq 0 ]; then
     show_full "$CACHE_DIR/weather.png"
+  elif [ "$1" -eq 2 ]; then
+    # 下載到了，但不是最新預報：照樣顯示並加上提示條
+    show_full "$CACHE_DIR/weather.png"
+    [ -f "$CACHE_DIR/notice.png" ] && show_at "$CACHE_DIR/notice.png" "$NOTICE_X" "$NOTICE_Y"
   elif [ -f "$CACHE_DIR/weather.png" ]; then
     # 失敗：重畫舊圖並加上「更新失敗」提示條
     show_full "$CACHE_DIR/weather.png"
     [ -f "$CACHE_DIR/notice.png" ] && show_at "$CACHE_DIR/notice.png" "$NOTICE_X" "$NOTICE_Y"
   else
-    show_text "Update failed. Check Wi-Fi and BASE_URL in commute.conf"
+    show_text "Update failed (no network?). See extensions/commute-weather/log.txt"
   fi
-  [ -f "$BATTERY_PNG" ] && show_at "$BATTERY_PNG" "$BATTERY_X" "$BATTERY_Y"
-  log "更新$( [ $_ok -eq 0 ] && echo 成功 || echo 失敗 )，電量 $(battery_level)%"
-  return $_ok
+  _b=$(battery_level)
+  _b5=$(( (_b + 2) / 5 * 5 )); [ $_b5 -gt 100 ] && _b5=100
+  [ -f "$CACHE_DIR/battery/$_b5.png" ] && show_at "$CACHE_DIR/battery/$_b5.png" "$BATTERY_X" "$BATTERY_Y"
+  case "$1" in 0) _res=成功 ;; 2) _res="完成，但預報不是最新" ;; *) _res=失敗 ;; esac
+  log "更新$_res，電量 ${_b}%"
 }
 
 if [ -z "$BASE_URL" ] || echo "$BASE_URL" | grep -q 'YOUR-NAME'; then
@@ -77,9 +87,13 @@ fi
 if find_fbink; then log "使用 FBInk：$FBINK"; else log "找不到 FBInk，改用內建 eips"; fi
 log "=== 啟動（模式：$MODE）==="
 
+# 第一次：趁閱讀介面還在（網路一定正常）先下載，再關掉介面顯示
+download_all
+_first=$?
+wifi_off
 stop_gui
 lipc-set-prop com.lab126.powerd flIntensity "$FRONTLIGHT" 2>/dev/null
-update_screen
+render_screen $_first
 
 case "$MODE" in
   once)
@@ -103,5 +117,8 @@ esac
 # 每日模式
 while :; do
   sleep_until "$(next_wake_epoch)" || restore_and_exit "停止"
-  update_screen
+  download_all
+  _r=$?
+  wifi_off
+  render_screen $_r
 done
